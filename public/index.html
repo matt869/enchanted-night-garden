@@ -281,9 +281,58 @@
     #installClose:hover{ border-color:rgba(var(--accent),0.85); box-shadow:0 0 16px rgba(var(--accent),0.35); }
     #installClose:focus-visible{ outline:2px solid rgba(var(--accent),0.9); outline-offset:2px; }
 
+    /* freeze / slow-device recovery prompt & zero-GPU resting veil */
+    #stuckScrim{
+        position:fixed; inset:0; z-index:75; display:none;
+        align-items:center; justify-content:center; padding:20px;
+        background:rgba(4,2,12,0.74); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+        opacity:0; transition:opacity .3s ease;
+    }
+    #stuckScrim.show{ display:flex; opacity:1; }
+    #stuckCard{
+        width:min(360px,92vw); box-sizing:border-box;
+        background:rgba(16,11,28,0.96); border:1px solid rgba(var(--accent),0.34);
+        border-radius:18px; padding:24px 22px 20px; text-align:center;
+        box-shadow:inset 0 1px 0 rgba(255,255,255,0.10), 0 18px 60px rgba(0,0,0,0.65);
+    }
+    #stuckCard h3{
+        margin:0 0 6px; font-family:var(--serif); font-weight:400;
+        font-size:18.5px; letter-spacing:0.8px; color:#fff2f7;
+    }
+    #stuckCard p{
+        margin:0 0 18px; font-family:var(--serif); font-style:italic;
+        font-size:13px; line-height:1.45; color:rgba(255,236,244,0.74);
+    }
+    .stuck-actions{ display:flex; flex-direction:column; gap:9px; }
+    .stuck-btn{
+        appearance:none; width:100%; padding:11px 14px; border-radius:11px;
+        border:1px solid rgba(255,255,255,0.16); background:rgba(255,255,255,0.06);
+        color:rgba(255,244,248,0.92); font-size:12px; letter-spacing:1.5px; text-transform:uppercase;
+        cursor:pointer; transition:all .25s ease;
+    }
+    .stuck-btn.primary{
+        border-color:rgba(var(--accent),0.55);
+        background:linear-gradient(135deg, rgba(var(--accent),0.28), rgba(var(--accent-deep),0.20));
+        color:#fff;
+    }
+    .stuck-btn.danger{
+        border-color:rgba(255,115,140,0.45); background:rgba(180,36,68,0.22); color:#ffdce4;
+    }
+    .stuck-btn:hover{ border-color:rgba(var(--accent),0.88); box-shadow:0 0 14px rgba(var(--accent),0.30); }
+    #restingVeil{
+        position:fixed; inset:0; z-index:80; display:none;
+        flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center;
+        background:radial-gradient(circle at 50% 45%, #120d26 0%, #070714 72%);
+    }
+    #restingVeil.show{ display:flex; }
+    #restingVeil .star{ font-size:20px; color:rgba(var(--accent),0.8); margin-bottom:12px; }
+    #restingVeil h3{ margin:0 0 8px; font-family:var(--serif); font-weight:400; font-size:20px; letter-spacing:4px; text-transform:uppercase; color:#fff2f7; }
+    #restingVeil p{ margin:0 0 22px; font-family:var(--serif); font-style:italic; font-size:13.5px; max-width:320px; line-height:1.5; color:rgba(255,232,242,0.68); }
+    #restingVeil button{ width:auto; padding:11px 28px; }
+
     @media (prefers-reduced-motion:reduce){
         #intro{ animation-duration:0.6s; }
-        #installScrim, #installCard, #infoCard{ transition:none; }
+        #installScrim, #installCard, #infoCard, #stuckScrim{ transition:none; }
     }
 </style>
 </head>
@@ -310,6 +359,23 @@
         <ol id="installSteps"></ol>
         <button id="installClose">Close</button>
     </div>
+</div>
+<div id="stuckScrim" role="dialog" aria-modal="true" aria-labelledby="stuckTitle">
+    <div id="stuckCard">
+        <h3 id="stuckTitle">Garden paused</h3>
+        <p id="stuckMsg">Your device seemed to slow down or freeze. Would you like to close the garden, or continue in smooth mode?</p>
+        <div class="stuck-actions">
+            <button id="stuckCloseBtn" class="stuck-btn danger">Close Garden</button>
+            <button id="stuckSmoothBtn" class="stuck-btn primary">Continue in Smooth Mode</button>
+            <button id="stuckReloadBtn" class="stuck-btn">Reload</button>
+        </div>
+    </div>
+</div>
+<div id="restingVeil" role="region" aria-label="Garden resting">
+    <div class="star">✦</div>
+    <h3>Garden Resting</h3>
+    <p>3D rendering is stopped to keep your phone cool. You can safely close this tab, or reopen whenever you like.</p>
+    <button id="reopenBtn" class="stuck-btn primary">Reopen Garden</button>
 </div>
 <div id="toast"></div>
 <div id="info"><div id="infoCard">
@@ -384,7 +450,8 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
     const mainLight = new THREE.DirectionalLight(0xffe8d8, 1.15);
     mainLight.position.set(-2.5, 6, 3.5);
     mainLight.castShadow = true;
-    mainLight.shadow.mapSize.set(1024, 1024);
+    const shadowRes = MOBILE ? 512 : 1024;
+    mainLight.shadow.mapSize.set(shadowRes, shadowRes);
     mainLight.shadow.camera.near = 0.5;
     mainLight.shadow.camera.far = 30;
     mainLight.shadow.bias = -0.0004;
@@ -552,8 +619,9 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
     (function(){
         try{
             const dbs = new THREE.Vector2(); renderer.getDrawingBufferSize(dbs);
+            const bloomDiv = MOBILE ? 3 : 2;
             let W = Math.max(2, dbs.x), H = Math.max(2, dbs.y),
-                BW = Math.max(2, Math.floor(W/2)), BH = Math.max(2, Math.floor(H/2));
+                BW = Math.max(2, Math.floor(W/bloomDiv)), BH = Math.max(2, Math.floor(H/bloomDiv));
             const parsA = { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter,
                             format:THREE.RGBAFormat, depthBuffer:true,  stencilBuffer:false };
             const parsB = { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter,
@@ -629,7 +697,7 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
             renderFrame.resize = function(){
                 renderer.getDrawingBufferSize(dbs);
                 W = Math.max(2, dbs.x); H = Math.max(2, dbs.y);
-                BW = Math.max(2, Math.floor(W/2)); BH = Math.max(2, Math.floor(H/2));
+                BW = Math.max(2, Math.floor(W/bloomDiv)); BH = Math.max(2, Math.floor(H/bloomDiv));
                 rtScene.setSize(W, H); rtA.setSize(BW, BH); rtB.setSize(BW, BH);
             };
         } catch(err){
@@ -3348,10 +3416,12 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
     ptx.fillRect(0,0,64,64); ptx.restore();
     const petalSprite=new THREE.CanvasTexture(pcv);
 
-    const fpCount=1100;
-    const fpPos=new Float32Array(fpCount*3), fpVel=new Float32Array(fpCount);
+    const fpCount=MOBILE?680:1100;
+    const fpPos=new Float32Array(fpCount*3), fpVel=new Float32Array(fpCount),
+          fpRad=new Float32Array(fpCount), fpAng=new Float32Array(fpCount);
     for(let i=0;i<fpCount;i++){
         const radius=2.2+Math.random()*4.8, angle=Math.random()*Math.PI*2;
+        fpRad[i]=radius; fpAng[i]=angle;
         fpPos[i*3]=Math.cos(angle)*radius;
         fpPos[i*3+1]=-1.5+Math.random()*5.2;
         fpPos[i*3+2]=Math.sin(angle)*radius;
@@ -3360,7 +3430,7 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
     const fpGeo=new THREE.BufferGeometry();
     fpGeo.setAttribute('position',new THREE.BufferAttribute(fpPos,3));
     scene.add(new THREE.Points(fpGeo,new THREE.PointsMaterial({
-        map:petalSprite,color:0xffaacc,size:0.17,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending})));
+        map:petalSprite,color:0xffaacc,size:MOBILE?0.19:0.17,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending})));
 
     function scatter(count,sx,sy,sz,yo){
         const p=new Float32Array(count*3);
@@ -3382,20 +3452,20 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
         return new THREE.CanvasTexture(c);
     })();
 
-    const glCount=1400, glGeo=scatter(glCount,7.5,4.5,7.5,0.5), glCol=new Float32Array(glCount*3);
+    const glCount=MOBILE?860:1400, glGeo=scatter(glCount,7.5,4.5,7.5,0.5), glCol=new Float32Array(glCount*3);
     for(let i=0;i<glCount;i++){const r=Math.random();
         if(r<0.33){glCol[i*3]=1;glCol[i*3+1]=0.7;glCol[i*3+2]=0.8;}
         else if(r<0.66){glCol[i*3]=1;glCol[i*3+1]=0.8;glCol[i*3+2]=0.5;}
         else{glCol[i*3]=1;glCol[i*3+1]=1;glCol[i*3+2]=0.7;}}
     glGeo.setAttribute('color',new THREE.BufferAttribute(glCol,3));
     const glitter=new THREE.Points(glGeo,new THREE.PointsMaterial({
-        map:softDotTex,size:0.068,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+        map:softDotTex,size:MOBILE?0.076:0.068,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
     scene.add(glitter);
-    const pollen=new THREE.Points(scatter(900,8.4,4.0,8.4,0.8),new THREE.PointsMaterial({
-        map:softDotTex,size:0.095,color:0xffaa77,transparent:true,opacity:0.82,depthWrite:false,blending:THREE.AdditiveBlending}));
+    const pollen=new THREE.Points(scatter(MOBILE?560:900,8.4,4.0,8.4,0.8),new THREE.PointsMaterial({
+        map:softDotTex,size:MOBILE?0.105:0.095,color:0xffaa77,transparent:true,opacity:0.82,depthWrite:false,blending:THREE.AdditiveBlending}));
     scene.add(pollen);
-    const dust=new THREE.Points(scatter(700,6,3.5,6,0),new THREE.PointsMaterial({
-        map:softDotTex,size:0.055,color:0xffccaa,transparent:true,opacity:0.78,depthWrite:false,blending:THREE.AdditiveBlending}));
+    const dust=new THREE.Points(scatter(MOBILE?440:700,6,3.5,6,0),new THREE.PointsMaterial({
+        map:softDotTex,size:MOBILE?0.062:0.055,color:0xffccaa,transparent:true,opacity:0.78,depthWrite:false,blending:THREE.AdditiveBlending}));
     scene.add(dust);
     const starGeo=scatter(1500,130,80,100,0), starCol=new Float32Array(1500*3);
     for(let i=0;i<1500;i++){
@@ -4510,17 +4580,21 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
 
     // Stop rendering outright when the app is backgrounded or the screen locks.
     document.addEventListener('visibilitychange',function(){
-        if(document.hidden){ paused=true; }
-        else if(paused){ paused=false; lastNow=performance.now(); noteInput(); animate(); }
+        if(document.hidden){ paused=true; slowStreak=0; }
+        else if(paused && !stuckOpen && !resting){
+            paused=false; lastNow=performance.now(); lastBeat=lastNow; slowStreak=0; noteInput(); animate();
+        }
     });
 
     function animate(){
         if(paused) return;                 // resumed by visibilitychange
         requestAnimationFrame(animate);
         const nowMs=performance.now();
-        const cap=(nowMs-lastInput>IDLE_AFTER_MS)?FPS_IDLE:FPS_ACTIVE;
+        isIdle=(nowMs-lastInput>IDLE_AFTER_MS);
+        const cap=isIdle?FPS_IDLE:FPS_ACTIVE;
         if(cap && nowMs-lastNow<1000/cap-1) return;   // too early — skip, keeps lastNow honest
-        let dtReal=(nowMs-lastNow)/1000; lastNow=nowMs;
+        const rawDt=(nowMs-lastNow)/1000;
+        let dtReal=rawDt; lastNow=nowMs;
         if(dtReal>0.1) dtReal=0.1;
         // Everything below was written assuming a 60fps frame. fs restates each
         // fixed per-frame step in those units so the garden moves at the same
@@ -4646,14 +4720,16 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
         bottomGlow.intensity=0.5+0.3*Math.sin(time*1.2);
 
         const pp=fpGeo.attributes.position.array;
+        const wk=windKick*0.05*fs;
         for(let i=0;i<fpCount;i++){
-            const idx=i*3, rad=Math.hypot(pp[idx],pp[idx+2]);
-            const ang=Math.atan2(pp[idx+2],pp[idx])+0.0009*fpVel[i]*fs;
-            pp[idx]=Math.cos(ang)*rad; pp[idx+2]=Math.sin(ang)*rad;
-            pp[idx+1]-=(0.0016*fpVel[i]+0.0006)*fs;
-            pp[idx+1]+=Math.sin(time*1.3+i)*0.0009*fs;
-            pp[idx]+=windKick*0.05*fs;
-            if(pp[idx+1]<-1.8){ pp[idx+1]=3.4; }
+            const idx=i*3;
+            const ang=(fpAng[i]+=0.0009*fpVel[i]*fs);
+            const rad=fpRad[i];
+            pp[idx]=Math.cos(ang)*rad+wk;
+            pp[idx+2]=Math.sin(ang)*rad;
+            let py=pp[idx+1]-(0.0016*fpVel[i]+0.0006)*fs+Math.sin(time*1.3+i)*0.0009*fs;
+            if(py<-1.8) py=3.4;
+            pp[idx+1]=py;
         }
         fpGeo.attributes.position.needsUpdate=true;
 
@@ -4682,17 +4758,19 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
             mm.m.material.opacity=0.14+0.06*Math.sin(time*0.35+mm.ph);
         }
 
-        // grass sways
-        for(let i=0;i<blades.length;i++){
-            const bb=blades[i];
-            _bladeD.position.set(bb.x,-4.0,bb.z);
-            _bladeD.rotation.set(0,bb.rotY,
-                bb.base+Math.sin(time*0.9+bb.ph)*bb.amp*(1+windKick*2.5)-windKick*0.15);
-            _bladeD.scale.set(bb.w,bb.h,1);
-            _bladeD.updateMatrix();
-            grassInst.setMatrixAt(bb.i,_bladeD.matrix);
+        // grass sways (throttle alternating frames on idle mobile to save CPU)
+        if(!MOBILE || !isIdle || (frameIdx&1)===0){
+            for(let i=0;i<blades.length;i++){
+                const bb=blades[i];
+                _bladeD.position.set(bb.x,-4.0,bb.z);
+                _bladeD.rotation.set(0,bb.rotY,
+                    bb.base+Math.sin(time*0.9+bb.ph)*bb.amp*(1+windKick*2.5)-windKick*0.15);
+                _bladeD.scale.set(bb.w,bb.h,1);
+                _bladeD.updateMatrix();
+                grassInst.setMatrixAt(bb.i,_bladeD.matrix);
+            }
+            grassInst.instanceMatrix.needsUpdate=true;
         }
-        grassInst.instanceMatrix.needsUpdate=true;
 
         // shooting stars
         for(let i=0;i<shooters.length;i++){
@@ -4757,7 +4835,93 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
             mk.visible=rev>0.001;
         }
         renderFrame();
+        lastBeat = performance.now();
+        frameIdx++;
+        // Track sustained low-FPS stalls (ignore first 4s boot & backgrounded tabs)
+        if (!stuckOpen && !resting && !document.hidden && (lastBeat - bootMs) > 4000) {
+            if (rawDt > 2.4) {
+                openStuckPrompt('Your phone paused for a moment. Would you like to close the garden, or continue in smooth mode?');
+            } else if (rawDt > 0.13) {
+                slowStreak += rawDt;
+                if (slowStreak > 4.2) {
+                    slowStreak = 0;
+                    openStuckPrompt('Your device is running a little slow. Would you like to close the garden, or switch to smooth mode?');
+                }
+            } else {
+                slowStreak = Math.max(0, slowStreak - rawDt * 1.5);
+            }
+        }
     }
+
+    // ---------------- Freeze / stall watchdog & close recovery ----------------
+    const stuckScrim = document.getElementById('stuckScrim');
+    const stuckMsg = document.getElementById('stuckMsg');
+    const stuckCloseBtn = document.getElementById('stuckCloseBtn');
+    const stuckSmoothBtn = document.getElementById('stuckSmoothBtn');
+    const stuckReloadBtn = document.getElementById('stuckReloadBtn');
+    const restingVeil = document.getElementById('restingVeil');
+    const reopenBtn = document.getElementById('reopenBtn');
+    const bootMs = performance.now();
+    let lastBeat = bootMs, slowStreak = 0, stuckOpen = false, resting = false, smoothMode = false, frameIdx = 0, isIdle = false;
+
+    function openStuckPrompt(message) {
+        if (stuckOpen || resting) return;
+        stuckOpen = true;
+        paused = true;
+        if (message) stuckMsg.textContent = message;
+        stuckScrim.classList.add('show');
+    }
+    function closeGardenGracefully() {
+        stuckOpen = false;
+        resting = true;
+        paused = true;
+        stuckScrim.classList.remove('show');
+        if (audioOn) { setAudio(false); soundOff(); }
+        clearFlower();
+        try { renderer.setRenderTarget(null); renderer.clear(); } catch (e) {}
+        restingVeil.classList.add('show');
+        // Try closing the window/PWA directly; if browser blocks it, restingVeil stays with 0% GPU
+        try { window.close(); } catch (e) {}
+    }
+    function enableSmoothMode() {
+        smoothMode = true;
+        renderer.shadowMap.enabled = false;
+        mainLight.castShadow = false;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
+        renderer.setSize(w, h);
+        renderFrame.resize();
+        stuckOpen = false;
+        slowStreak = 0;
+        stuckScrim.classList.remove('show');
+        paused = false;
+        lastNow = performance.now();
+        lastBeat = lastNow;
+        noteInput();
+        toast('✦ smooth mode enabled');
+        animate();
+    }
+    stuckCloseBtn.addEventListener('click', closeGardenGracefully);
+    stuckSmoothBtn.addEventListener('click', enableSmoothMode);
+    stuckReloadBtn.addEventListener('click', function(){ location.reload(); });
+    reopenBtn.addEventListener('click', function(){ location.reload(); });
+
+    // Heartbeat catches complete rAF freezes while page is visible
+    setInterval(function(){
+        if (paused || stuckOpen || resting || document.hidden) return;
+        const now = performance.now();
+        if (now - bootMs > 4500 && now - lastBeat > 3200) {
+            openStuckPrompt('Your phone got stuck rendering the scene. Would you like to close the garden, or continue in smooth mode?');
+        }
+    }, 1500);
+
+    // WebGL context loss safety net
+    canvas.addEventListener('webglcontextlost', function(e){
+        e.preventDefault();
+        openStuckPrompt('The display graphics reset on your device. Would you like to close or reload the garden?');
+    }, false);
+    canvas.addEventListener('webglcontextrestored', function(){
+        if (!resting) location.reload();
+    }, false);
 
     window.addEventListener('resize',function(){
         w=window.innerWidth; h=window.innerHeight;
