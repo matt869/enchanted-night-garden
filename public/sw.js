@@ -3,13 +3,14 @@
  * Makes the garden installable and fully usable offline. Bump CACHE whenever
  * a precached file changes; the old cache is dropped on activate.
  */
-const CACHE = 'night-garden-v15';
+const CACHE = 'night-garden-v16';
 
 /* Everything the garden needs to open with no network at all. Audio is left
  * out on purpose — it can be large, and it is cached on first play instead. */
 const SHELL = [
     './',
     './index.html',
+    './garden.js',
     './manifest.webmanifest',
     './vendor/three.min.js',
     './icons/icon-192.png',
@@ -70,7 +71,7 @@ async function serveAudio(request, url) {
         try {
             // deliberately a fresh, range-less request so we store the whole file
             const net = await fetch(url.toString(), { credentials: 'same-origin' });
-            if (!net.ok || net.type !== 'basic') return net;
+            if (net.status !== 200 || net.type !== 'basic') return net;
             await cache.put(key, net.clone());
             full = net;
         } catch (err) {
@@ -83,7 +84,7 @@ async function serveAudio(request, url) {
 
     const buf = await full.arrayBuffer();
     const total = buf.byteLength;
-    const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    const m = /^bytes=(\d{0,10})-(\d{0,10})$/.exec(range.trim());
     if (!m) return full;
 
     const start = m[1] ? parseInt(m[1], 10) : 0;
@@ -116,7 +117,7 @@ async function serveDocument(request) {
     const cache = await caches.open(CACHE);
     try {
         const net = await fetch(request);
-        if (net && net.ok && net.type === 'basic') cache.put('./index.html', net.clone());
+        if (net && net.status === 200 && net.type === 'basic') cache.put('./index.html', net.clone());
         return net;
     } catch (err) {
         return (await cache.match(request))
@@ -132,7 +133,7 @@ async function serveAsset(request) {
     const hit = await cache.match(request);
 
     const refresh = fetch(request).then(function (net) {
-        if (net && net.ok && net.type === 'basic') cache.put(request, net.clone());
+        if (net && net.status === 200 && net.type === 'basic') cache.put(request, net.clone());
         return net;
     }).catch(function () { return null; });
 
