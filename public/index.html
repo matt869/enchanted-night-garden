@@ -362,7 +362,7 @@
 </div>
 <div id="stuckScrim" role="dialog" aria-modal="true" aria-labelledby="stuckTitle">
     <div id="stuckCard">
-        <h3 id="stuckTitle">Garden paused</h3>
+        <h3 id="stuckTitle">Are you stuck?</h3>
         <p id="stuckMsg">Your device seemed to slow down or freeze. Would you like to close the garden, or continue in smooth mode?</p>
         <div class="stuck-actions">
             <button id="stuckCloseBtn" class="stuck-btn danger">Close Garden</button>
@@ -683,8 +683,9 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
                 renderer.render(scene, camera);
                 brightMat.uniforms.tDiffuse.value = rtScene.texture;
                 pass(brightMat, rtA);
-                for(let i=0;i<2;i++){
-                    const r = (i===0 ? 0.8 : 1.35);
+                const blurPasses = smoothMode ? 1 : 2;
+                for(let i=0;i<blurPasses;i++){
+                    const r = (i===0 ? (smoothMode ? 1.15 : 0.8) : 1.35);
                     blurMat.uniforms.tDiffuse.value = rtA.texture;
                     blurMat.uniforms.uDir.value.set(r/BW, 0); pass(blurMat, rtB);
                     blurMat.uniforms.tDiffuse.value = rtB.texture;
@@ -696,8 +697,9 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
             };
             renderFrame.resize = function(){
                 renderer.getDrawingBufferSize(dbs);
+                const div = smoothMode ? 4 : bloomDiv;
                 W = Math.max(2, dbs.x); H = Math.max(2, dbs.y);
-                BW = Math.max(2, Math.floor(W/bloomDiv)); BH = Math.max(2, Math.floor(H/bloomDiv));
+                BW = Math.max(2, Math.floor(W/div)); BH = Math.max(2, Math.floor(H/div));
                 rtScene.setSize(W, H); rtA.setSize(BW, BH); rtB.setSize(BW, BH);
             };
         } catch(err){
@@ -4840,12 +4842,12 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
         // Track sustained low-FPS stalls (ignore first 4s boot & backgrounded tabs)
         if (!stuckOpen && !resting && !document.hidden && (lastBeat - bootMs) > 4000) {
             if (rawDt > 2.4) {
-                openStuckPrompt('Your phone paused for a moment. Would you like to close the garden, or continue in smooth mode?');
+                openStuckPrompt('Your device paused for a moment. Are you stuck? You can close the garden or switch to smooth mode.');
             } else if (rawDt > 0.13) {
                 slowStreak += rawDt;
                 if (slowStreak > 4.2) {
                     slowStreak = 0;
-                    openStuckPrompt('Your device is running a little slow. Would you like to close the garden, or switch to smooth mode?');
+                    openStuckPrompt('Your device is running a little slow. Are you stuck? You can close the garden or switch to smooth mode.');
                 }
             } else {
                 slowStreak = Math.max(0, slowStreak - rawDt * 1.5);
@@ -4887,7 +4889,7 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
         smoothMode = true;
         renderer.shadowMap.enabled = false;
         mainLight.castShadow = false;
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 0.78));
         renderer.setSize(w, h);
         renderFrame.resize();
         stuckOpen = false;
@@ -4910,7 +4912,7 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
         if (paused || stuckOpen || resting || document.hidden) return;
         const now = performance.now();
         if (now - bootMs > 4500 && now - lastBeat > 3200) {
-            openStuckPrompt('Your phone got stuck rendering the scene. Would you like to close the garden, or continue in smooth mode?');
+            openStuckPrompt('Your device got stuck rendering the scene. Would you like to close the garden, or continue in smooth mode?');
         }
     }, 1500);
 
