@@ -3,7 +3,7 @@
  * Makes the garden installable and fully usable offline. Bump CACHE whenever
  * a precached file changes; the old cache is dropped on activate.
  */
-const CACHE = 'night-garden-v14';
+const CACHE = 'night-garden-v15';
 
 /* Everything the garden needs to open with no network at all. Audio is left
  * out on purpose — it can be large, and it is cached on first play instead. */
@@ -45,7 +45,13 @@ self.addEventListener('activate', function (event) {
 });
 
 self.addEventListener('message', function (event) {
-    if (event.data === 'SKIP_WAITING') self.skipWaiting();
+    if (event.data !== 'SKIP_WAITING') return;
+    if (event.source && event.source.url) {
+        try {
+            if (new URL(event.source.url).origin !== self.location.origin) return;
+        } catch (e) { return; }
+    }
+    self.skipWaiting();
 });
 
 function isAudio(url, request) {
@@ -64,7 +70,7 @@ async function serveAudio(request, url) {
         try {
             // deliberately a fresh, range-less request so we store the whole file
             const net = await fetch(url.toString(), { credentials: 'same-origin' });
-            if (!net.ok) return net;
+            if (!net.ok || net.type !== 'basic') return net;
             await cache.put(key, net.clone());
             full = net;
         } catch (err) {
@@ -110,7 +116,7 @@ async function serveDocument(request) {
     const cache = await caches.open(CACHE);
     try {
         const net = await fetch(request);
-        if (net && net.ok) cache.put('./index.html', net.clone());
+        if (net && net.ok && net.type === 'basic') cache.put('./index.html', net.clone());
         return net;
     } catch (err) {
         return (await cache.match(request))
@@ -126,7 +132,7 @@ async function serveAsset(request) {
     const hit = await cache.match(request);
 
     const refresh = fetch(request).then(function (net) {
-        if (net && net.ok) cache.put(request, net.clone());
+        if (net && net.ok && net.type === 'basic') cache.put(request, net.clone());
         return net;
     }).catch(function () { return null; });
 
@@ -138,6 +144,7 @@ self.addEventListener('fetch', function (event) {
     if (request.method !== 'GET') return;
 
     const url = new URL(request.url);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
     if (url.origin !== self.location.origin) return;   // let anything external through
 
     if (request.mode === 'navigate') {

@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';">
+<meta name="referrer" content="no-referrer">
 <meta name="description" content="An interactive 3D night garden that blooms in your browser — 18 procedural flowers under a starlit sky, color-shifting moths, changing weather, dream-flowers, and a looping soundtrack. A single self-contained page.">
 <meta name="theme-color" content="#070714">
 <meta property="og:title" content="Enchanted Night Garden">
@@ -3657,6 +3659,10 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
     const bursts=[];
     let burstFlash=0;
     function spawnBurst(strength){
+        if(bursts.length>=6){
+            const old=bursts.shift();
+            scene.remove(old.p); old.g.dispose(); old.m.dispose();
+        }
         strength=strength||1;
         const F=FLOWERS[currentFlower];
         const n=Math.round(80*strength), pos=new Float32Array(n*3), vel=[];
@@ -4425,7 +4431,18 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
     function updateHintBar(){
         const W=WEATHERS[weatherNow] || WEATHERS.midnight;
         const state=bloomDir>0 ? 'blooming' : 'furled';
-        fhintEl.innerHTML='<span class="status-pill">'+state+'</span><span>·</span><span class="status-pill">'+W.name+'</span><span>·</span><span>drag · scroll · tap to bloom · W weather</span>';
+        fhintEl.textContent='';
+        const addSpan=function(txt, cls){
+            const sp=document.createElement('span');
+            if(cls) sp.className=cls;
+            sp.textContent=txt;
+            fhintEl.appendChild(sp);
+        };
+        addSpan(state, 'status-pill');
+        addSpan('·');
+        addSpan(W.name, 'status-pill');
+        addSpan('·');
+        addSpan('drag · scroll · tap to bloom · W weather');
     }
     function updateWeatherUI(key, W){
         if(!weatherBtn) return;
@@ -4460,7 +4477,10 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
         // graceful specimen card crossfade
         clearTimeout(swapTimer);
         if(!firstBloom) infoCardEl.classList.add('swap');
-        fnameEl.innerHTML=F.label+'<span class="latin">'+F.latin+'</span>';
+        fnameEl.textContent=F.label;
+        const lat=document.createElement('span');
+        lat.className='latin'; lat.textContent=F.latin;
+        fnameEl.appendChild(lat);
         fdescEl.textContent=F.desc;
         updateHintBar();
         if(!firstBloom){
@@ -4478,7 +4498,10 @@ const NIGHT_AUDIO_VOLUME = 1.0;   /* 0 = silent .. 1 = full */
 
     function setFlowerBtnLabel(btn, label, glowHex){
         btn.style.setProperty('--dot', '#'+new THREE.Color(glowHex).getHexString());
-        btn.innerHTML='<span class="fdot"></span><span>'+label+'</span>';
+        btn.textContent='';
+        const dot=document.createElement('span'); dot.className='fdot';
+        const txt=document.createElement('span'); txt.textContent=label;
+        btn.appendChild(dot); btn.appendChild(txt);
     }
     function triggerDream(){
         regenDream();
